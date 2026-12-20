@@ -7,11 +7,15 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p build
 cp npm/{package.json,livewall.cjs,README.md} LICENSE "$stage/"
 case ${1:-} in
-  --local)
+  --local|--ad-hoc)
     xcodebuild -quiet -scheme LiveWall -configuration Release -destination 'generic/platform=macOS' \
       -derivedDataPath "$PWD/build/npm-derived" ONLY_ACTIVE_ARCH=NO ARCHS="arm64 x86_64" CODE_SIGN_IDENTITY=- build
     app="$PWD/build/npm-derived/Build/Products/Release/LiveWall.app"
     dest=build/local
+    if [[ "$1" == --ad-hoc ]]; then
+      (cd "$stage" && npm pkg delete private)
+      dest=build/ad-hoc
+    fi
     ;;
   --release)
     app=${2:?Supply the path to a signed and stapled LiveWall.app}
@@ -20,7 +24,7 @@ case ${1:-} in
     (cd "$stage" && npm pkg delete private)
     dest=build/release
     ;;
-  *) echo "Usage: bash npm/pack.sh --local | --release /path/to/LiveWall.app" >&2; exit 2 ;;
+  *) echo "Usage: bash npm/pack.sh --local | --ad-hoc | --release /path/to/LiveWall.app" >&2; exit 2 ;;
 esac
 [[ $(basename "$app") == LiveWall.app ]]
 codesign --verify --deep --strict "$app"

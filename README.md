@@ -2,6 +2,8 @@
 
 # LiveWall
 
+[![npm version](https://img.shields.io/npm/v/@rajisded/livewall?color=cb3837)](https://www.npmjs.com/package/@rajisded/livewall)
+
 **A live wallpaper that moves with your Mac’s audio.**
 
 macOS 14+ &nbsp; · &nbsp; Swift 6 &nbsp; · &nbsp; Metal &nbsp; · &nbsp; [MIT License](LICENSE)
@@ -16,7 +18,20 @@ LiveWall runs in the menu bar. Play a song in Music, start a Spotify playlist, o
 
 ## Get started
 
-Prefer npm? [Build and test the local npm package](docs/npm.md). Public registry installation requires a published release.
+### Install with [npm](https://www.npmjs.com/package/@rajisded/livewall)
+
+On macOS 14 or later with Node.js 20+, run the following command. No Xcode is needed.
+
+```sh
+npx @rajisded/livewall@latest install
+```
+
+Open **LiveWall** from your home folder’s **Applications** directory and follow the welcome screens. [Installation and update guide](docs/npm.md#install-after-publication)
+
+> [!IMPORTANT]
+> Version 1.0.0 is ad hoc signed and has no Apple notarization. If macOS blocks the app, you can build it locally with Xcode.
+
+### Build from source
 
 You’ll need **macOS Sonoma 14 or later** and **Xcode 16 or later** to build from source.
 
