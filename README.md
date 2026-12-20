@@ -10,7 +10,7 @@ macOS 14+ &nbsp; · &nbsp; Swift 6 &nbsp; · &nbsp; Metal &nbsp; · &nbsp; [MIT 
 
 </div>
 
----
+![Fluid Waveform — a glowing blue ribbon across a dark desktop](docs/images/fluidWaveform.jpg)
 
 LiveWall runs in the menu bar. Play a song in Music, start a Spotify playlist, or watch a video in your browser. The visualizer fades in behind your desktop icons and fades out when playback stops.
 
@@ -33,15 +33,19 @@ open LiveWall.xcodeproj
 
 ## Visualizers
 
-| Mode | What you’ll see |
-| :--- | :--- |
-| **Fluid Waveform** | A soft ribbon of light that follows the waveform |
-| **Circular Bars** | A ring of bars that pulse across the frequency spectrum |
-| **Particle Field** | Drifting points of light that speed up with the music |
-| **Glowing Orbs** | Overlapping halos that expand and brighten with the beat |
-| **Flowing Gradients** | Slow, shifting washes of color |
+The banner shows **Fluid Waveform**. All five previews use LiveWall’s Metal shaders with simulated audio.
+
+| Circular Bars | Particle Field |
+| :---: | :---: |
+| ![Cyan bars radiating from a central ring](docs/images/circularBars.jpg) | ![A field of softly glowing blue particles](docs/images/particleField.jpg) |
+| **Glowing Orbs** | **Flowing Gradients** |
+| ![Violet and blue halos on a dark background](docs/images/glowingOrbs.jpg) | ![Lavender and gold color fields in light mode](docs/images/flowingGradients.jpg) |
 
 ## Controls
+
+<p align="center">
+  <img src="docs/images/menu.png" width="336" alt="LiveWall menu in dark mode showing the wallpaper switch, visualizer picker and sensitivity slider">
+</p>
 
 - **Menu bar** — Toggle the wallpaper, switch modes, or adjust sensitivity from 0.3× to 2.5×.
 - **Settings → Visual** — Match colors to album artwork or audio, choose a light or dark background, and tune glow, particle density, and fade duration. Choose **30 FPS** for lighter rendering, **60 FPS** by default, or **120 FPS** on supported displays.
