@@ -16,6 +16,8 @@ LiveWall runs in the menu bar. Play a song in Music, start a Spotify playlist, o
 
 ## Get started
 
+Prefer npm? [Build and test the local npm package](docs/npm.md). Public registry installation requires a published release.
+
 You’ll need **macOS Sonoma 14 or later** and **Xcode 16 or later** to build from source.
 
 ```bash

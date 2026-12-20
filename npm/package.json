@@ -1,0 +1,16 @@
+{
+  "name": "@rajisded/livewall",
+  "version": "1.0.0",
+  "description": "Install and launch the LiveWall audio-reactive wallpaper for macOS",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/rajisded/livewall.git", "directory": "npm" },
+  "homepage": "https://github.com/rajisded/livewall#readme",
+  "bugs": "https://github.com/rajisded/livewall/issues",
+  "author": "rajisded",
+  "os": ["darwin"],
+  "cpu": ["arm64", "x64"],
+  "engines": { "node": ">=20" },
+  "bin": { "livewall": "livewall.cjs" },
+  "files": ["livewall.cjs", "LiveWall.zip"],
+  "private": true
+}
