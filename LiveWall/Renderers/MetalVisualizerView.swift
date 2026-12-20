@@ -209,6 +209,8 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
         case .particleField: return 2
         case .glowingOrbs: return 3
         case .flowingGradients: return 4
+        case .ditherWaves: return 5
+        case .pixelSpectrum: return 6
         }
     }
 }

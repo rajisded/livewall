@@ -79,37 +79,74 @@ private struct VisualSettingsTab: View {
 
             Section("Appearance") {
                 Toggle("Use Album Art Colors", isOn: $settings.useAlbumArtColors)
-                Toggle("Dark Appearance", isOn: $settings.prefersDarkAppearance)
-
-                HStack {
-                    Text("Glow Intensity")
-                    Slider(value: $settings.glowIntensity, in: 0...1)
+                LabeledContent("Theme") {
+                    PixelDayNightSwitch(prefersDark: $settings.prefersDarkAppearance)
                 }
-                HStack {
-                    Text("Particle Density")
-                    Slider(value: $settings.particleDensity, in: 0.2...1)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Glow Intensity").font(.caption).foregroundStyle(.secondary)
+                    PixelSlider(
+                        value: $settings.glowIntensity,
+                        range: 0...1,
+                        tickCount: 33,
+                        accent: appState.currentTheme.swiftUIAccent,
+                        label: "Glow Intensity",
+                        readoutFormat: { "\(Int(round($0 * 100)))%" }
+                    )
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Particle Density").font(.caption).foregroundStyle(.secondary)
+                    PixelSlider(
+                        value: $settings.particleDensity,
+                        range: 0.2...1,
+                        tickCount: 33,
+                        accent: appState.currentTheme.swiftUIPrimary,
+                        label: "Particle Density",
+                        readoutFormat: { "\(Int(round($0 * 100)))%" }
+                    )
                 }
             }
 
             Section("Performance") {
-                Picker("Target FPS", selection: $settings.targetFPS) {
-                    Text("30 FPS").tag(30)
-                    Text("60 FPS").tag(60)
-                    Text("120 FPS").tag(120)
+                PixelModeSwitch(
+                    options: [30, 60, 120],
+                    selection: $settings.targetFPS,
+                    label: { "\($0) FPS" }
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Audio Sensitivity").font(.caption).foregroundStyle(.secondary)
+                    PixelSlider(
+                        value: $settings.sensitivity,
+                        range: 0.3...2.5,
+                        tickCount: 33,
+                        accent: appState.currentTheme.swiftUIAccent,
+                        label: "Audio Sensitivity",
+                        readoutFormat: { String(format: "%.1f×", $0) }
+                    )
                 }
-                .pickerStyle(.segmented)
-                HStack {
-                    Text("Audio Sensitivity")
-                    Slider(value: $settings.sensitivity, in: 0.3...2.5)
-                }
-                HStack {
-                    Text("Fade Duration")
-                    Slider(value: $settings.fadeDuration, in: 0.2...1.5)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Fade Duration").font(.caption).foregroundStyle(.secondary)
+                    PixelSlider(
+                        value: $settings.fadeDuration,
+                        range: 0.2...1.5,
+                        tickCount: 33,
+                        accent: appState.currentTheme.swiftUISecondary,
+                        label: "Fade Duration",
+                        readoutFormat: { String(format: "%.1fs", $0) }
+                    )
                 }
             }
 
             Section("Theme Preview") {
-                ThemePreviewRow(theme: appState.currentTheme)
+                VStack(spacing: 10) {
+                    PixelMiniSpectrum(
+                        primary: appState.currentTheme.swiftUIPrimary,
+                        secondary: appState.currentTheme.swiftUISecondary,
+                        accent: appState.currentTheme.swiftUIAccent
+                    )
+                    ThemePreviewRow(theme: appState.currentTheme)
+                }
+                .padding(.vertical, 4)
             }
         }
         .formStyle(.grouped)

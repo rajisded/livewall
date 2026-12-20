@@ -12,7 +12,7 @@ macOS 14+ &nbsp; · &nbsp; Swift 6 &nbsp; · &nbsp; Metal &nbsp; · &nbsp; [MIT 
 
 </div>
 
-![Fluid Waveform — a glowing blue ribbon across a dark desktop](docs/images/fluidWaveform.jpg)
+![Dither Waves — concentric Bayer-dithered jewel-toned waves with an audio-reactive rim light](docs/images/ditherWaves.jpg)
 
 LiveWall runs in the menu bar. Play a song in Music, start a Spotify playlist, or watch a video in your browser. The visualizer fades in behind your desktop icons and fades out when playback stops.
 
@@ -50,22 +50,34 @@ open LiveWall.xcodeproj
 
 ## Visualizers
 
-The banner shows **Fluid Waveform**. All five previews use LiveWall’s Metal shaders with simulated audio.
+The banner shows **Dither Waves**. All seven previews are rendered directly by LiveWall’s Metal shaders with simulated audio — featuring ordered Bayer dithering, crisp LED cell matrices, and white-hot peak illumination built in pure Swift 6, SwiftUI, and Metal.
 
-| Circular Bars | Particle Field |
+| Fluid Waveform | Pixel Spectrum |
 | :---: | :---: |
-| ![Cyan bars radiating from a central ring](docs/images/circularBars.jpg) | ![A field of softly glowing blue particles](docs/images/particleField.jpg) |
-| **Glowing Orbs** | **Flowing Gradients** |
-| ![Violet and blue halos on a dark background](docs/images/glowingOrbs.jpg) | ![Lavender and gold color fields in light mode](docs/images/flowingGradients.jpg) |
+| ![Symmetric LED waveform columns layered over glowing silk ribbons](docs/images/fluidWaveform.jpg) | ![Stacked blue, violet, and golden amber LED spectrum columns with white-hot peaks](docs/images/pixelSpectrum.jpg) |
+| **Circular Bars** | **Glowing Orbs** |
+| ![Polar segmented LED halo radiating from a beaded inner ring](docs/images/circularBars.jpg) | ![Luminous harmonic orbs rendered through an LED pixel lattice](docs/images/glowingOrbs.jpg) |
+| **Particle Field** | **Flowing Gradients** |
+| ![Stardust pixel motes drifting over a subtle Bayer-dithered lattice](docs/images/particleField.jpg) | ![Domain-warped pastel liquid gradients with ordered dithering and shimmering contours](docs/images/flowingGradients.jpg) |
+
+<details>
+<summary><strong>Preview Flowing Gradients in dark mode</strong></summary>
+
+![Domain-warped dark violet, sapphire, and amber gradients with ordered dithering](docs/images/flowingGradientsDark.jpg)
+
+</details>
 
 ## Controls
 
+LiveWall pairs its Metal shaders with tactile, pixel-inspired native SwiftUI controls — `PixelStatusLights`, `PixelDayNightSwitch`, `PixelToggle`, `PixelWaveformStrip`, `PixelModeSwitch`, `PixelSlider`, and `PixelMiniSpectrum`.
+
 <p align="center">
-  <img src="docs/images/menu.png" width="336" alt="LiveWall menu in dark mode showing the wallpaper switch, visualizer picker and sensitivity slider">
+  <img src="docs/images/menu.png" width="336" alt="LiveWall menu bar popover in dark mode with pixel status lights, day/night switch, power toggle, visualizer mode grid, and sensitivity slider">&nbsp;&nbsp;&nbsp;
+  <img src="docs/images/controls.png" width="360" alt="LiveWall Visual Settings controls showing the day/night switch, FPS mode switch, ticked pixel sliders, and live mini spectrum">
 </p>
 
-- **Menu bar** — Toggle the wallpaper, switch modes, or adjust sensitivity from 0.3× to 2.5×.
-- **Settings → Visual** — Match colors to album artwork or audio, choose a light or dark background, and tune glow, particle density, and fade duration. Choose **30 FPS** for lighter rendering, **60 FPS** by default, or **120 FPS** on supported displays.
+- **Menu bar** — Check live capture status on the LED matrix, toggle dark/light appearance, switch the wallpaper on or off, pick from all seven modes, or tune sensitivity from 0.3× to 2.5× with the ticked slider.
+- **Settings → Visual** — Match colors to album artwork or audio, toggle light or dark background, choose **30 FPS**, **60 FPS**, or **120 FPS** with the pixel mode switch, and dial in glow, particle density, audio sensitivity, and fade duration with a live mini spectrum preview.
 - **Settings → General** — Launch at login, show the wallpaper on one or all displays, and check capture status.
 
 ## Troubleshooting
@@ -94,6 +106,6 @@ Run `xcodebuild -downloadComponent MetalToolchain` in Terminal, then build again
 <details>
 <summary><strong>Developer checks</strong></summary>
 
-From the repository root, run `bash Tests/check.sh` for stereo audio and FFT tests. Run `bash Tests/check.sh --graphics` in a logged-in desktop session to also test the UI, media polling, all five Metal modes, and window teardown. The graphics checks briefly open windows.
+From the repository root, run `bash Tests/check.sh` for stereo audio and FFT tests. Run `bash Tests/check.sh --graphics` in a logged-in desktop session to also test the UI, media polling, all seven Metal modes, and window teardown. The graphics checks briefly open windows.
 
 </details>
