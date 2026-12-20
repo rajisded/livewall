@@ -48,4 +48,4 @@ jobs:
             echo "Expected exactly one .tgz release asset, found ${#tarballs[@]}" >&2
             exit 1
           fi
-          npm publish "${tarballs[0]}" --registry=https://npm.pkg.github.com
+          npm publish "./${tarballs[0]}" --registry=https://npm.pkg.github.com
