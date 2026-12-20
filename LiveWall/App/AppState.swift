@@ -1,7 +1,6 @@
 import Combine
 import SwiftUI
 
-/// Central application state coordinating media, audio, wallpaper, and settings.
 @MainActor
 final class AppState: ObservableObject {
     let settings = AppSettings()
@@ -10,121 +9,110 @@ final class AppState: ObservableObject {
     let wallpaperManager = WallpaperWindowManager()
     let permissionsManager = PermissionsManager()
 
-    @Published var currentTheme: ColorTheme = .defaultDark
-    @Published var isActive = false
-
+    @Published private(set) var currentTheme: ColorTheme = .defaultDark
+    @Published private(set) var isActive = false
+    @Published private(set) var loginError: String?
     private var cancellables = Set<AnyCancellable>()
-    private var targetTheme: ColorTheme = .defaultDark
+    private weak var themedArtwork: NSImage?
+    private var themedDark = true
+    private var lastThemeUpdate = Date.distantPast
+
+    var status: String {
+        if !settings.isEnabled { return "Wallpaper off" }
+        if !permissionsManager.screenRecordingGranted { return "Permission needed" }
+        if audioManager.lastError != nil && !audioManager.isCapturing { return "Capture unavailable" }
+        return isActive ? "Visualizer active" : "Waiting for audio"
+    }
 
     init() {
-        bind()
+        // Forward low-frequency changes only. Audio frames go directly to Metal.
+        for publisher in [settings.objectWillChange, mediaManager.objectWillChange,
+                          permissionsManager.objectWillChange, wallpaperManager.objectWillChange] {
+            publisher.sink { [weak self] in self?.objectWillChange.send() }.store(in: &cancellables)
+        }
+        audioManager.$isCapturing.combineLatest(audioManager.$lastError)
+            .sink { [weak self] _, _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        settings.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.configure() }
+            .store(in: &cancellables)
+        settings.$launchAtLogin.dropFirst().removeDuplicates()
+            .sink { [weak self] enabled in
+                do {
+                    try LaunchAtLoginManager.setEnabled(enabled)
+                    self?.loginError = nil
+                } catch {
+                    self?.loginError = error.localizedDescription
+                }
+            }.store(in: &cancellables)
+        permissionsManager.$screenRecordingGranted.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.configure() }
+            .store(in: &cancellables)
+        mediaManager.$isMediaActive.combineLatest(audioManager.$spectrum.map(\.isActive).removeDuplicates())
+            .sink { [weak self] media, audio in self?.evaluate(active: media || audio) }
+            .store(in: &cancellables)
+        mediaManager.$nowPlaying.sink { [weak self] info in
+            self?.updateTheme(info)
+        }.store(in: &cancellables)
+        audioManager.$spectrum.sink { [weak self] spectrum in
+            guard let self, spectrum.isActive, Date().timeIntervalSince(lastThemeUpdate) >= 0.5,
+                  !settings.useAlbumArtColors || mediaManager.nowPlaying.artwork == nil else { return }
+            updateTheme(mediaManager.nowPlaying, spectrum: spectrum)
+        }.store(in: &cancellables)
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in self?.refreshWindows() }.store(in: &cancellables)
+    }
+
+    func start() {
         permissionsManager.refreshStatus()
-    }
-
-    func start() async {
-        audioManager.updateSensitivity(settings.sensitivity)
-        if settings.isEnabled && permissionsManager.screenRecordingGranted {
-            await audioManager.startCapture()
-        }
-        evaluatePlaybackState()
-    }
-
-    func handleSettingsChanged() {
-        audioManager.updateSensitivity(settings.sensitivity)
-
-        if settings.launchAtLogin != LaunchAtLoginManager.isEnabled {
-            try? LaunchAtLoginManager.setEnabled(settings.launchAtLogin)
-        }
-
-        if wallpaperManager.isVisualizerVisible {
-            wallpaperManager.updateConfiguration(
-                mode: settings.visualizerMode,
-                theme: currentTheme,
-                settings: settings,
-                spectrumProvider: { [weak self] in self?.audioManager.spectrum ?? .silent }
-            )
-        }
+        configure()
     }
 
     func completeOnboarding() {
         settings.hasCompletedOnboarding = true
-        Task { await start() }
     }
 
-    // MARK: - Private
-
-    private func bind() {
-        settings.objectWillChange
-            .sink { [weak self] _ in
-                Task { @MainActor in self?.handleSettingsChanged() }
-            }
-            .store(in: &cancellables)
-
-        mediaManager.$isMediaActive
-            .combineLatest(audioManager.$spectrum)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] mediaActive, spectrum in
-                self?.evaluatePlaybackState(mediaActive: mediaActive, spectrum: spectrum)
-            }
-            .store(in: &cancellables)
-
-        mediaManager.$nowPlaying
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] info in
-                self?.updateTheme(from: info)
-            }
-            .store(in: &cancellables)
-
-        permissionsManager.$screenRecordingGranted
-            .dropFirst()
-            .sink { [weak self] granted in
-                guard granted else { return }
-                Task { await self?.audioManager.startCapture() }
-            }
-            .store(in: &cancellables)
-
-        // Smooth theme interpolation timer.
-        Timer.publish(every: 1.0 / 60.0, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.currentTheme = self.currentTheme.interpolated(
-                    toward: self.targetTheme,
-                    factor: Constants.themeInterpolationSpeed
-                )
-            }
-            .store(in: &cancellables)
+    private func configure() {
+        audioManager.updateSensitivity(settings.sensitivity)
+        mediaManager.setEnabled(settings.isEnabled)
+        audioManager.setEnabled(settings.isEnabled && permissionsManager.screenRecordingGranted)
+        updateTheme(mediaManager.nowPlaying)
+        evaluate(active: mediaManager.isMediaActive || audioManager.spectrum.isActive)
+        refreshWindows()
     }
 
-    private func evaluatePlaybackState(mediaActive: Bool? = nil, spectrum: AudioSpectrum? = nil) {
-        let media = mediaActive ?? mediaManager.isMediaActive
-        let audio = spectrum ?? audioManager.spectrum
-        let shouldShow = settings.isEnabled
-            && permissionsManager.screenRecordingGranted
-            && (media || audio.isActive)
+    private func evaluate(active: Bool) {
+        let visible = settings.isEnabled && permissionsManager.screenRecordingGranted && active
+        guard visible != isActive else { return }
+        isActive = visible
+        if visible { refreshWindows() }
+        wallpaperManager.fade(visible: visible, duration: settings.fadeDuration)
+    }
 
-        if shouldShow && !wallpaperManager.isVisualizerVisible {
-            wallpaperManager.showVisualizer(
-                mode: settings.visualizerMode,
-                theme: currentTheme,
-                settings: settings,
-                spectrumProvider: { [weak self] in self?.audioManager.spectrum ?? .silent }
-            )
-            isActive = true
-        } else if !shouldShow && wallpaperManager.isVisualizerVisible {
-            wallpaperManager.hideVisualizer(duration: settings.fadeDuration)
-            isActive = false
+    private func refreshWindows() {
+        guard isActive else { return }
+        wallpaperManager.configure(settings: settings, theme: currentTheme) { [weak audioManager] in
+            audioManager?.spectrum ?? .silent
         }
     }
 
-    private func updateTheme(from info: NowPlayingInfo) {
+    private func updateTheme(_ info: NowPlayingInfo, spectrum: AudioSpectrum? = nil) {
+        lastThemeUpdate = Date()
+        let theme: ColorTheme
         if settings.useAlbumArtColors, let artwork = info.artwork {
-            targetTheme = ColorExtractor.extractTheme(from: artwork, prefersDark: settings.prefersDarkAppearance)
+            guard themedArtwork !== artwork || themedDark != settings.prefersDarkAppearance else { return }
+            themedArtwork = artwork
+            themedDark = settings.prefersDarkAppearance
+            theme = ColorExtractor.extractTheme(from: artwork, prefersDark: settings.prefersDarkAppearance)
         } else {
-            targetTheme = ColorExtractor.extractTheme(
-                fromSpectrum: audioManager.spectrum.levels,
-                prefersDark: settings.prefersDarkAppearance
-            )
+            themedArtwork = nil
+            theme = ColorExtractor.extractTheme(fromSpectrum: (spectrum ?? audioManager.spectrum).levels,
+                                                prefersDark: settings.prefersDarkAppearance)
         }
+        guard theme != currentTheme else { return }
+        currentTheme = theme
+        wallpaperManager.setTheme(theme)
     }
 }

@@ -28,6 +28,11 @@ struct Particle {
     float phase;
 };
 
+struct VertexOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
 // MARK: - Utility Functions
 
 float hash21(float2 p) {
@@ -90,10 +95,8 @@ float4 renderFluidWaveform(
     float4 bg = renderBackground(uv, u);
     float3 color = bg.rgb;
 
-    float waveSum = 0.0;
     for (uint i = 0; i < waveformCount; i += 4) {
         float t = float(i) / float(waveformCount);
-        float x = t * 2.0 - 1.0;
         float sample = waveform[i];
         float y = 0.15 * sin(u.time * 1.5 + t * 12.0) * sample;
 
@@ -101,7 +104,6 @@ float4 renderFluidWaveform(
         float glow = exp(-dist * 18.0) * sample * u.glowIntensity;
         float3 lineColor = mix(u.primaryColor.rgb, u.accentColor.rgb, t);
         color += lineColor * glow * 1.2;
-        waveSum += sample;
     }
 
     // Secondary flowing ribbon
@@ -137,7 +139,6 @@ float4 renderCircularBars(
     float barHeight = 0.08 + level * 0.35;
     float outerRadius = innerRadius + barHeight;
 
-    float barAngleWidth = (2.0 * M_PI_F) / float(levelCount);
     float localAngle = fract(normalizedAngle * float(levelCount));
     float edge = smoothstep(0.0, 0.15, localAngle) * smoothstep(1.0, 0.85, localAngle);
 
@@ -157,28 +158,28 @@ float4 renderCircularBars(
 
 // MARK: - Mode: Particle Field
 
-float4 renderParticleField(
-    float2 uv,
-    constant VisualizerUniforms &u,
-    constant Particle *particles,
-    uint particleCount
-) {
-    float4 bg = renderBackground(uv, u);
-    float3 color = bg.rgb;
+struct ParticleVertex {
+    float4 position [[position]];
+    float2 offset;
+    float3 color;
+};
 
-    float2 p = uv * u.resolution;
+// Limit each Gaussian to three radii, where its contribution falls below 0.013%.
+vertex ParticleVertex particleVertex(uint vertexID [[vertex_id]], uint instance [[instance_id]],
+                                     constant VisualizerUniforms &u [[buffer(0)]],
+                                     constant Particle *particles [[buffer(1)]]) {
+    Particle part = particles[instance];
+    float2 corner = float2(vertexID & 1, vertexID >> 1) * 2.0 - 1.0;
+    float radius = part.size * (1.0 + part.energy * 2.0) * u.particleDensity * 20.0;
+    float2 offset = corner * 3.0;
+    float2 uv = part.position + offset * radius / u.resolution;
+    float3 color = mix(u.accentColor.rgb, u.primaryColor.rgb, part.energy);
+    return {float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), offset,
+            color * part.energy * u.glowIntensity};
+}
 
-    for (uint i = 0; i < particleCount; i++) {
-        Particle part = particles[i];
-        float2 pos = part.position * u.resolution;
-        float dist = length(p - pos);
-        float size = part.size * (1.0 + part.energy * 2.0) * u.particleDensity;
-        float glow = exp(-dist * dist / (size * size * 400.0));
-        float3 pColor = mix(u.accentColor.rgb, u.primaryColor.rgb, part.energy);
-        color += pColor * glow * part.energy * u.glowIntensity;
-    }
-
-    return float4(color, 1.0);
+fragment float4 particleFragment(ParticleVertex in [[stage_in]]) {
+    return float4(in.color * exp(-dot(in.offset, in.offset)), 0);
 }
 
 // MARK: - Mode: Glowing Orbs
@@ -236,10 +237,8 @@ fragment float4 visualizerFragment(
     constant VisualizerUniforms &uniforms [[buffer(0)]],
     constant float *waveform [[buffer(1)]],
     constant float *levels [[buffer(2)]],
-    constant Particle *particles [[buffer(3)]],
-    uint waveformCount [[buffer(4)]],
-    uint levelCount [[buffer(5)]],
-    uint particleCount [[buffer(6)]]
+    constant uint &waveformCount [[buffer(3)]],
+    constant uint &levelCount [[buffer(4)]]
 ) {
     float2 uv = in.uv;
 
@@ -249,7 +248,7 @@ fragment float4 visualizerFragment(
         case 1:
             return renderCircularBars(uv, uniforms, levels, levelCount);
         case 2:
-            return renderParticleField(uv, uniforms, particles, particleCount);
+            return renderBackground(uv, uniforms);
         case 3:
             return renderGlowingOrbs(uv, uniforms);
         case 4:
@@ -260,11 +259,6 @@ fragment float4 visualizerFragment(
 }
 
 // MARK: - Vertex Shader
-
-struct VertexOut {
-    float4 position [[position]];
-    float2 uv;
-};
 
 /// Full-screen triangle generated from vertex_id (no vertex buffer needed).
 vertex VertexOut visualizerVertex(uint vertexID [[vertex_id]]) {

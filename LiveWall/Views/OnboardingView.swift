@@ -13,13 +13,13 @@ struct OnboardingView: View {
         ),
         OnboardingPage(
             icon: "music.note.list",
-            title: "Any Media, Anywhere",
+            title: "Listen Your Way",
             description: "Detects playback from Music, Spotify, browsers, VLC, and more using system Now Playing information."
         ),
         OnboardingPage(
             icon: "paintpalette.fill",
-            title: "Stunning Visuals",
-            description: "Five premium visualizer modes rendered with Metal at 60 FPS — fluid waveforms, particles, orbs, and more."
+            title: "Choose Your Style",
+            description: "Choose from five Metal visualizers and match the colors to your album artwork."
         ),
         OnboardingPage(
             icon: "lock.shield.fill",
@@ -30,15 +30,17 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            TabView(selection: $currentPage) {
-                ForEach(Array(pages.enumerated()), id: \.offset) { index, page in
-                    OnboardingPageView(page: page)
-                        .tag(index)
+            OnboardingPageView(page: pages[currentPage])
+                .frame(height: 310)
+            HStack(spacing: 7) {
+                ForEach(pages.indices, id: \.self) { index in
+                    Capsule().fill(index == currentPage ? Color.accentColor : Color.secondary.opacity(0.25))
+                        .frame(width: index == currentPage ? 22 : 7, height: 7)
                 }
             }
-            .tabViewStyle(.automatic)
-            .frame(height: 340)
-
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Step \(currentPage + 1) of \(pages.count)")
+            Spacer()
             if currentPage == pages.count - 1 {
                 permissionsSection
             }
@@ -101,8 +103,11 @@ private struct OnboardingPageView: View {
         VStack(spacing: 20) {
             Image(systemName: page.icon)
                 .font(.system(size: 64))
-                .foregroundStyle(.blue.gradient)
-                .symbolEffect(.pulse, options: .repeating)
+                .foregroundStyle(.white)
+                .frame(width: 118, height: 118)
+                .background(LinearGradient(colors: [.indigo, .blue, .cyan],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: .rect(cornerRadius: 30))
 
             Text(page.title)
                 .font(.title2.bold())

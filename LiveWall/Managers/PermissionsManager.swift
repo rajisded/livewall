@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import Combine
 import Foundation
 import ServiceManagement
@@ -8,32 +7,19 @@ import ServiceManagement
 @MainActor
 final class PermissionsManager: ObservableObject {
     @Published var screenRecordingGranted = false
-    @Published var microphoneGranted = false
 
     func refreshStatus() {
         screenRecordingGranted = CGPreflightScreenCaptureAccess()
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            microphoneGranted = true
-        default:
-            microphoneGranted = false
-        }
     }
 
     func requestScreenRecording() {
-        CGRequestScreenCaptureAccess()
+        if !CGRequestScreenCaptureAccess(),
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.refreshStatus()
         }
-    }
-
-    func requestMicrophone() async {
-        let granted = await AVCaptureDevice.requestAccess(for: .audio)
-        microphoneGranted = granted
-    }
-
-    var allRequiredPermissionsGranted: Bool {
-        screenRecordingGranted
     }
 }
 

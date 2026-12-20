@@ -2,7 +2,7 @@ import Metal
 import MetalKit
 import QuartzCore
 import simd
-import SwiftUI
+
 
 /// Uniform buffer matching the Metal shader struct layout.
 struct VisualizerUniforms {
@@ -31,15 +31,11 @@ struct Particle {
     var phase: Float
 }
 
-/// High-performance Metal renderer driving all visualizer modes at 60 FPS.
+@MainActor
 final class VisualizerRenderer: NSObject, MTKViewDelegate {
-    private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let pipelineState: MTLRenderPipelineState
-    private var uniformBuffer: MTLBuffer?
-    private var waveformBuffer: MTLBuffer?
-    private var levelsBuffer: MTLBuffer?
-    private var particlesBuffer: MTLBuffer?
+    private let particlePipeline: MTLRenderPipelineState
 
     private var startTime = CACurrentMediaTime()
     private var lastFrameTime = CACurrentMediaTime()
@@ -47,7 +43,7 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
 
     var mode: VisualizerMode = .fluidWaveform
     var theme: ColorTheme = .defaultDark
-    var targetFPS: Int = 60
+    var targetTheme: ColorTheme = .defaultDark
     var glowIntensity: Double = 0.8
     var particleDensity: Double = 0.7
     var spectrumProvider: () -> AudioSpectrum = { .silent }
@@ -58,7 +54,6 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
             return nil
         }
 
-        self.device = device
         self.commandQueue = commandQueue
 
         guard let library = device.makeDefaultLibrary(),
@@ -71,12 +66,15 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
         descriptor.vertexFunction = vertexFunction
         descriptor.fragmentFunction = fragmentFunction
         descriptor.colorAttachments[0].pixelFormat = mtkView.colorPixelFormat
-        descriptor.colorAttachments[0].isBlendingEnabled = true
-        descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-        descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-
         do {
             pipelineState = try device.makeRenderPipelineState(descriptor: descriptor)
+            descriptor.vertexFunction = library.makeFunction(name: "particleVertex")
+            descriptor.fragmentFunction = library.makeFunction(name: "particleFragment")
+            descriptor.colorAttachments[0].isBlendingEnabled = true
+            descriptor.colorAttachments[0].sourceRGBBlendFactor = .one
+            descriptor.colorAttachments[0].destinationRGBBlendFactor = .one
+            descriptor.colorAttachments[0].writeMask = [.red, .green, .blue]
+            particlePipeline = try device.makeRenderPipelineState(descriptor: descriptor)
         } catch {
             return nil
         }
@@ -85,15 +83,12 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
 
         mtkView.device = device
         mtkView.delegate = self
-        mtkView.framebufferOnly = false
+        mtkView.framebufferOnly = true
         mtkView.colorPixelFormat = .bgra8Unorm
         mtkView.preferredFramesPerSecond = 60
         mtkView.enableSetNeedsDisplay = false
         mtkView.isPaused = false
         mtkView.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-
-        initializeParticles()
-        allocateBuffers()
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -112,7 +107,8 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
         let elapsed = Float(now - startTime)
 
         let spectrum = spectrumProvider()
-        updateParticles(spectrum: spectrum, delta: delta)
+        let factor = 1 - powf(1 - Constants.themeInterpolationSpeed, delta * 60)
+        theme = theme.interpolated(toward: targetTheme, factor: factor)
 
         var uniforms = VisualizerUniforms(
             time: elapsed,
@@ -131,37 +127,37 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
             backgroundColor: theme.background
         )
 
-        uniformBuffer?.contents().copyMemory(from: &uniforms, byteCount: MemoryLayout<VisualizerUniforms>.stride)
-
-        if let waveformBuffer {
-            let waveform = spectrum.waveform
-            waveformBuffer.contents().copyMemory(from: waveform, byteCount: waveform.count * MemoryLayout<Float>.size)
-        }
-
-        if let levelsBuffer {
-            let levels = spectrum.levels
-            levelsBuffer.contents().copyMemory(from: levels, byteCount: levels.count * MemoryLayout<Float>.size)
-        }
-
-        if let particlesBuffer {
-            particlesBuffer.contents().copyMemory(from: particles, byteCount: particles.count * MemoryLayout<Particle>.stride)
-        }
-
+        // Metal snapshots these small values, so no frame can overwrite GPU work in flight.
         encoder.setRenderPipelineState(pipelineState)
-        encoder.setFragmentBuffer(uniformBuffer, offset: 0, index: 0)
-        encoder.setFragmentBuffer(waveformBuffer, offset: 0, index: 1)
-        encoder.setFragmentBuffer(levelsBuffer, offset: 0, index: 2)
-        encoder.setFragmentBuffer(particlesBuffer, offset: 0, index: 3)
-
-        var waveformCount = UInt32(Constants.waveformSampleCount)
-        var levelCount = UInt32(Constants.spectrumBarCount)
-        var particleCount = UInt32(particles.count)
-        encoder.setFragmentBytes(&waveformCount, length: MemoryLayout<UInt32>.size, index: 4)
-        encoder.setFragmentBytes(&levelCount, length: MemoryLayout<UInt32>.size, index: 5)
-        encoder.setFragmentBytes(&particleCount, length: MemoryLayout<UInt32>.size, index: 6)
-
-        // Full-screen triangle.
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<VisualizerUniforms>.stride, index: 0)
+        spectrum.waveform.withUnsafeBytes {
+            encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1)
+        }
+        spectrum.levels.withUnsafeBytes {
+            encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2)
+        }
+        var waveformCount = UInt32(spectrum.waveform.count)
+        var levelCount = UInt32(spectrum.levels.count)
+        encoder.setFragmentBytes(&waveformCount, length: MemoryLayout<UInt32>.size, index: 3)
+        encoder.setFragmentBytes(&levelCount, length: MemoryLayout<UInt32>.size, index: 4)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+        if mode == .particleField {
+            if particles.isEmpty { initializeParticles() }
+            updateParticles(spectrum: spectrum, delta: min(delta, 0.1), time: elapsed)
+            encoder.setRenderPipelineState(particlePipeline)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<VisualizerUniforms>.stride, index: 0)
+            // Batch instances below Metal's 4 KB inline data limit.
+            let batch = 4095 / MemoryLayout<Particle>.stride
+            for start in stride(from: 0, to: particles.count, by: batch) {
+                let slice = particles[start..<min(start + batch, particles.count)]
+                slice.withUnsafeBytes {
+                    encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 1)
+                }
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4,
+                                       instanceCount: slice.count)
+            }
+        }
         encoder.endEncoding()
 
         commandBuffer.present(drawable)
@@ -169,13 +165,6 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
     }
 
     // MARK: - Private
-
-    private func allocateBuffers() {
-        uniformBuffer = device.makeBuffer(length: MemoryLayout<VisualizerUniforms>.stride, options: .storageModeShared)
-        waveformBuffer = device.makeBuffer(length: Constants.waveformSampleCount * MemoryLayout<Float>.size, options: .storageModeShared)
-        levelsBuffer = device.makeBuffer(length: Constants.spectrumBarCount * MemoryLayout<Float>.size, options: .storageModeShared)
-        particlesBuffer = device.makeBuffer(length: Constants.particleCount * MemoryLayout<Particle>.stride, options: .storageModeShared)
-    }
 
     private func initializeParticles() {
         particles = (0..<Constants.particleCount).map { index in
@@ -190,7 +179,7 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
         }
     }
 
-    private func updateParticles(spectrum: AudioSpectrum, delta: Float) {
+    private func updateParticles(spectrum: AudioSpectrum, delta: Float, time: Float) {
         for index in particles.indices {
             var particle = particles[index]
             let levelIndex = index % spectrum.levels.count
@@ -198,7 +187,7 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
 
             particle.energy = particle.energy.smoothed(toward: energy, factor: 0.15)
             particle.position += particle.velocity * delta * (1.0 + particle.energy * 3.0)
-            particle.position += SIMD2(sin(particle.phase + Float(CACurrentMediaTime())), cos(particle.phase)) * delta * 0.02
+            particle.position += SIMD2(sin(particle.phase + time), cos(particle.phase)) * delta * 0.02
 
             if particle.position.x < 0 || particle.position.x > 1 {
                 particle.velocity.x *= -1
@@ -221,63 +210,5 @@ final class VisualizerRenderer: NSObject, MTKViewDelegate {
         case .glowingOrbs: return 3
         case .flowingGradients: return 4
         }
-    }
-}
-
-/// NSViewRepresentable wrapping an MTKView for SwiftUI integration.
-struct MetalVisualizerView: NSViewRepresentable {
-    var mode: VisualizerMode
-    var theme: ColorTheme
-    var targetFPS: Int
-    var glowIntensity: Double
-    var particleDensity: Double
-    var spectrumProvider: () -> AudioSpectrum
-
-    func makeNSView(context: Context) -> MTKView {
-        let mtkView = MTKView()
-        mtkView.preferredFramesPerSecond = targetFPS
-        context.coordinator.renderer = VisualizerRenderer(mtkView: mtkView)
-        return mtkView
-    }
-
-    func updateNSView(_ nsView: MTKView, context: Context) {
-        nsView.preferredFramesPerSecond = targetFPS
-        guard let renderer = context.coordinator.renderer else { return }
-        renderer.mode = mode
-        renderer.theme = theme
-        renderer.targetFPS = targetFPS
-        renderer.glowIntensity = glowIntensity
-        renderer.particleDensity = particleDensity
-        renderer.spectrumProvider = spectrumProvider
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    final class Coordinator {
-        var renderer: VisualizerRenderer?
-    }
-}
-
-/// Full-screen visualizer host used inside wallpaper windows.
-struct MetalVisualizerHostView: View {
-    var mode: VisualizerMode
-    var theme: ColorTheme
-    var targetFPS: Int
-    var glowIntensity: Double
-    var particleDensity: Double
-    var spectrumProvider: () -> AudioSpectrum
-
-    var body: some View {
-        MetalVisualizerView(
-            mode: mode,
-            theme: theme,
-            targetFPS: targetFPS,
-            glowIntensity: glowIntensity,
-            particleDensity: particleDensity,
-            spectrumProvider: spectrumProvider
-        )
-        .ignoresSafeArea()
     }
 }

@@ -9,108 +9,86 @@ final class MediaPlaybackManager: ObservableObject {
     @Published private(set) var isMediaActive: Bool = false
 
     private let mediaRemote = MediaRemoteClient()
-    private var observers: [NSObjectProtocol] = []
-    private var pollTimer: Timer?
-    private var graceTimer: Timer?
-    private var lastActiveDate = Date.distantPast
+    private var subscriptions = Set<AnyCancellable>()
+    private var graceTimer: AnyCancellable?
+    private var enabled = false
 
-    init() {
-        setupObservers()
-        startPolling()
-        refreshNowPlaying()
+    func setEnabled(_ enabled: Bool) {
+        guard self.enabled != enabled else { return }
+        self.enabled = enabled
+        if enabled {
+            setupObservers()
+            if mediaRemote.isAvailable {
+                Timer.publish(every: 1, tolerance: 0.2, on: .main, in: .common)
+                    .autoconnect()
+                    .sink { [weak self] _ in self?.refreshNowPlaying() }
+                    .store(in: &subscriptions)
+                refreshNowPlaying()
+            }
+        } else {
+            subscriptions.removeAll()
+            graceTimer = nil
+            isMediaActive = false
+            nowPlaying = .empty
+        }
     }
 
-    deinit {
-        pollTimer?.invalidate()
-        graceTimer?.invalidate()
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-    }
-
-    func refreshNowPlaying() {
-        if mediaRemote.isAvailable {
-            mediaRemote.fetchNowPlayingInfo { [weak self] info in
-                Task { @MainActor in
-                    guard let self, let info = info as? NSDictionary else { return }
-                    self.apply(NowPlayingParser.parseMediaRemote(info))
+    private func refreshNowPlaying() {
+        mediaRemote.fetchNowPlayingInfo { [weak self] info in
+            // The MediaRemote bridge requests delivery on the main queue.
+            MainActor.assumeIsolated {
+                guard let self, self.enabled else { return }
+                guard let info, CFDictionaryGetCount(info) > 0 else {
+                    if self.nowPlaying.bundleIdentifier == nil { self.apply(.empty) }
+                    return
                 }
+                self.apply(NowPlayingParser.parseMediaRemote(info as NSDictionary))
             }
         }
     }
 
-    // MARK: - Private
-
     private func setupObservers() {
         let center = DistributedNotificationCenter.default()
-
-        observers.append(center.addObserver(
-            forName: NSNotification.Name(Constants.Notifications.musicPlayerInfo),
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let dict = notification.userInfo as? [String: Any],
-                  let info = NowPlayingParser.parseMusicNotification(dict) else { return }
-            Task { @MainActor in self?.apply(info) }
-        })
-
-        observers.append(center.addObserver(
-            forName: NSNotification.Name(Constants.Notifications.spotifyPlaybackState),
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let dict = notification.userInfo as? [String: Any],
-                  let info = NowPlayingParser.parseSpotifyNotification(dict) else { return }
-            Task { @MainActor in self?.apply(info) }
-        })
-
-        observers.append(center.addObserver(
-            forName: NSNotification.Name(Constants.Notifications.spotifyPlaybackPosition),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.refreshNowPlaying() }
-        })
-
-        // MediaRemote broadcasts when now playing changes system-wide.
-        observers.append(center.addObserver(
-            forName: NSNotification.Name("com.apple.Music.playbackState.changed"),
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.refreshNowPlaying() }
-        })
-
-        mediaRemote.registerForNotifications()
-    }
-
-    private func startPolling() {
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshNowPlaying() }
+        let music = Constants.Notifications.musicPlayerInfo
+        let spotify = Constants.Notifications.spotifyPlaybackState
+        for name in [music, spotify] {
+            center.publisher(for: Notification.Name(name))
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] notification in
+                    guard let dict = notification.userInfo as? [String: Any] else { return }
+                    let info = name == music ? NowPlayingParser.parseMusicNotification(dict)
+                                             : NowPlayingParser.parseSpotifyNotification(dict)
+                    if let info { self?.apply(info) }
+                }
+                .store(in: &subscriptions)
+        }
+        for name in [Constants.Notifications.spotifyPlaybackPosition, "com.apple.Music.playbackState.changed"] {
+            center.publisher(for: Notification.Name(name))
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.refreshNowPlaying() }
+                .store(in: &subscriptions)
         }
     }
 
     private func apply(_ info: NowPlayingInfo) {
-        nowPlaying = info
+        guard enabled else { return }
+        if info.title != nowPlaying.title || info.artist != nowPlaying.artist ||
+            info.album != nowPlaying.album || info.isPlaying != nowPlaying.isPlaying ||
+            (info.artwork == nil) != (nowPlaying.artwork == nil) {
+            nowPlaying = info
+        }
 
         if info.isPlaying {
-            lastActiveDate = Date()
-            graceTimer?.invalidate()
-            isMediaActive = true
-        } else if isMediaActive {
-            scheduleGracePeriodDeactivation()
-        }
-    }
-
-    /// Avoid flickering when playback briefly pauses between tracks.
-    private func scheduleGracePeriodDeactivation() {
-        graceTimer?.invalidate()
-        graceTimer = Timer.scheduledTimer(withTimeInterval: Constants.mediaPlaybackGracePeriod, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                let elapsed = Date().timeIntervalSince(self.lastActiveDate)
-                if elapsed >= Constants.mediaPlaybackGracePeriod {
-                    self.isMediaActive = false
+            graceTimer = nil
+            if !isMediaActive { isMediaActive = true }
+        } else if isMediaActive && graceTimer == nil {
+            // Repeated paused updates must not postpone the original deadline.
+            graceTimer = Just(())
+                .delay(for: .seconds(Constants.mediaPlaybackGracePeriod), scheduler: DispatchQueue.main)
+                .sink { [weak self] in
+                    self?.graceTimer = nil
+                    self?.isMediaActive = false
                 }
-            }
         }
     }
 }

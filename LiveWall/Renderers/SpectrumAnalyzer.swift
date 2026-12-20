@@ -6,12 +6,19 @@ final class SpectrumAnalyzer {
     private let fftSize: Int
     private let log2n: vDSP_Length
     private let fftSetup: FFTSetup
+    private var windowed: [Float]
+    private var dbValues: [Float]
+    private var normalized: [Float]
     private var window: [Float]
     private var realBuffer: [Float]
     private var imagBuffer: [Float]
     private var magnitudes: [Float]
 
     init(fftSize: Int = Constants.fftSize) {
+        precondition(fftSize.nonzeroBitCount == 1 && fftSize >= Constants.waveformSampleCount)
+        windowed = Array(repeating: 0, count: fftSize)
+        dbValues = Array(repeating: 0, count: fftSize / 2)
+        normalized = dbValues
         self.fftSize = fftSize
         self.log2n = vDSP_Length(log2(Float(fftSize)))
         self.fftSetup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))!
@@ -40,7 +47,6 @@ final class SpectrumAnalyzer {
             input = Array(input.prefix(fftSize))
         }
 
-        var windowed = [Float](repeating: 0, count: fftSize)
         vDSP_vmul(input, 1, window, 1, &windowed, 1, vDSP_Length(fftSize))
 
         realBuffer.withUnsafeMutableBufferPointer { realPtr in
@@ -66,12 +72,10 @@ final class SpectrumAnalyzer {
             }
         }
 
-        var dbValues = [Float](repeating: 0, count: fftSize / 2)
         var one: Float = 1.0
         vDSP_vdbcon(magnitudes, 1, &one, &dbValues, 1, vDSP_Length(fftSize / 2), 0)
 
         // Normalize dB range roughly -80...0 to 0...1
-        var normalized = [Float](repeating: 0, count: fftSize / 2)
         var offset: Float = 80.0
         var divisor: Float = 80.0
         vDSP_vsadd(dbValues, 1, &offset, &normalized, 1, vDSP_Length(fftSize / 2))

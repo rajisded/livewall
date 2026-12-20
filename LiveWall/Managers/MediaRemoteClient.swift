@@ -6,13 +6,9 @@ import AppKit
 /// Note: This uses private APIs and is suitable for direct distribution outside the Mac App Store.
 final class MediaRemoteClient {
     typealias GetNowPlayingInfo = @convention(c) (DispatchQueue, @escaping (CFDictionary?) -> Void) -> Void
-    typealias GetNowPlayingApplicationPID = @convention(c) (DispatchQueue, @escaping (Int32) -> Void) -> Void
-    typealias RegisterNotifications = @convention(c) (DispatchQueue) -> Void
 
     private var handle: UnsafeMutableRawPointer?
     private var getNowPlayingInfo: GetNowPlayingInfo?
-    private var getNowPlayingApplicationPID: GetNowPlayingApplicationPID?
-    private var registerNotifications: RegisterNotifications?
 
     var isAvailable: Bool { handle != nil && getNowPlayingInfo != nil }
 
@@ -34,20 +30,10 @@ final class MediaRemoteClient {
         if let symbol = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") {
             getNowPlayingInfo = unsafeBitCast(symbol, to: GetNowPlayingInfo.self)
         }
-        if let symbol = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationPID") {
-            getNowPlayingApplicationPID = unsafeBitCast(symbol, to: GetNowPlayingApplicationPID.self)
-        }
-        if let symbol = dlsym(handle, "MRMediaRemoteRegisterForNowPlayingNotifications") {
-            registerNotifications = unsafeBitCast(symbol, to: RegisterNotifications.self)
-        }
     }
 
     deinit {
         if let handle { dlclose(handle) }
-    }
-
-    func registerForNotifications(queue: DispatchQueue = .main) {
-        registerNotifications?(queue)
     }
 
     func fetchNowPlayingInfo(queue: DispatchQueue = .main, completion: @escaping (CFDictionary?) -> Void) {
@@ -56,14 +42,6 @@ final class MediaRemoteClient {
             return
         }
         getNowPlayingInfo(queue, completion)
-    }
-
-    func fetchApplicationPID(queue: DispatchQueue = .main, completion: @escaping (Int32) -> Void) {
-        guard let getNowPlayingApplicationPID else {
-            completion(0)
-            return
-        }
-        getNowPlayingApplicationPID(queue, completion)
     }
 }
 
@@ -120,11 +98,12 @@ enum NowPlayingParser {
     }
 
     static func parseSpotifyNotification(_ dict: [String: Any]) -> NowPlayingInfo? {
-        let isPlaying = (dict["Playing"] as? Bool) ?? false
+        let state = dict["Player State"] as? String
+        let isPlaying = (dict["Playing"] as? Bool) ?? (state == "Playing")
         return NowPlayingInfo(
-            title: dict["Track Name"] as? String ?? "",
-            artist: dict["Artist Name"] as? String ?? "",
-            album: dict["Album Name"] as? String ?? "",
+            title: dict["Track Name"] as? String ?? dict["Name"] as? String ?? "",
+            artist: dict["Artist Name"] as? String ?? dict["Artist"] as? String ?? "",
+            album: dict["Album Name"] as? String ?? dict["Album"] as? String ?? "",
             artwork: nil,
             isPlaying: isPlaying,
             playbackRate: isPlaying ? 1 : 0,

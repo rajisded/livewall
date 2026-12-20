@@ -13,20 +13,20 @@ enum ColorExtractor {
         let width = 48
         let height = 48
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
 
         guard let context = CGContext(
-            data: &pixels,
+            data: nil,
             width: width,
             height: height,
             bitsPerComponent: 8,
             bytesPerRow: width * 4,
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
+        ), let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else {
             return prefersDark ? .defaultDark : .defaultLight
         }
 
+        defer { withExtendedLifetime(context) {} }
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
         var buckets: [SIMD3<Float>: Float] = [:]
@@ -77,7 +77,7 @@ enum ColorExtractor {
 
     /// Build a theme from audio spectrum energy when no artwork is available.
     static func extractTheme(fromSpectrum spectrum: [Float], prefersDark: Bool) -> ColorTheme {
-        guard !spectrum.isEmpty else {
+        guard spectrum.count >= 32 else {
             return prefersDark ? .defaultDark : .defaultLight
         }
 

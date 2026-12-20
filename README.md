@@ -5,7 +5,7 @@
 Built with SwiftUI, AppKit, Metal, and ScreenCaptureKit — targeting **macOS 14 Sonoma+** and **Xcode 16+**.
 
 ![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-blue)
-![Swift](https://img.shields.io/badge/Swift-5.9-orange)
+![Swift](https://img.shields.io/badge/Swift-6-orange)
 ![Metal](https://img.shields.io/badge/Metal-GPU%20Accelerated-purple)
 
 ---
@@ -36,7 +36,7 @@ LiveWall/
 │   ├── WallpaperWindowManager  # Desktop-level NSWindows
 │   └── PermissionsManager      # Screen Recording + Launch at Login
 ├── Renderers/
-│   ├── MetalVisualizerView     # MTKView + SwiftUI bridge
+│   ├── MetalVisualizerView     # MTKView delegate and Metal pipelines
 │   ├── VisualizerShaders.metal   # GPU fragment shaders (5 modes)
 │   └── SpectrumAnalyzer        # Accelerate/vDSP FFT
 ├── Views/                  # MenuBar, Settings, Onboarding
@@ -69,7 +69,7 @@ NowPlayingInfo ──► ColorExtractor ──► ColorTheme (GPU uniforms)
 | Permission | Required | Purpose |
 |---|---|---|
 | Screen Recording | **Yes** | System-wide audio capture via ScreenCaptureKit |
-| Microphone | No | Optional fallback (not used by default) |
+| Microphone | No | LiveWall uses system output only |
 
 ---
 
@@ -139,14 +139,13 @@ xcrun notarytool submit LiveWall.zip \
 xcrun stapler staple build/Release/LiveWall.app
 ```
 
-### Hardened Runtime
+## Verification
 
-The project enables `ENABLE_HARDENED_RUNTIME = YES`. For notarization you may need to add entitlements exceptions if using MediaRemote private APIs:
+The app targets macOS 14 and uses Swift 6. Debug and Release builds were checked with Xcode 27.3 on macOS 27.3.
 
-```xml
-<key>com.apple.security.cs.disable-library-validation</key>
-<true/>
-```
+Run `bash Tests/check.sh` for synthetic stereo audio and FFT checks. In a logged-in graphical session, run `bash Tests/check.sh --graphics` to also build the Metal shaders, check the menu layout, draw each mode with Metal validation enabled and verify that interrupted fades release wallpaper views. This briefly creates desktop windows and does not require audio capture permission.
+
+For a manual playback check, grant Screen Recording access, start and pause audio, switch modes, reconnect a display and disable the wallpaper. Confirm that capture stops and that the desktop returns after the configured fade.
 
 ---
 
@@ -159,7 +158,7 @@ Access settings via the menu bar popover → **Settings…**
 | Enable Live Wallpaper | Master on/off toggle |
 | Visualizer Mode | Choose from 5 rendering modes |
 | Sensitivity | Audio reactivity (0.3–2.5×) |
-| Target FPS | 60 or 120 FPS lock |
+| Target FPS | 30, 60 or 120 FPS, subject to display refresh rate |
 | Album Art Colors | Theme from artwork vs. spectrum |
 | Glow / Particles | Fine-tune visual intensity |
 | All Displays | Show on every connected monitor |
@@ -177,7 +176,7 @@ LiveWall uses a layered approach:
 2. **Distributed notifications** — Apple Music (`com.apple.Music.playerInfo`) and Spotify
 3. **Audio activity fallback** — activates visualizer when system audio exceeds threshold even without Now Playing metadata (e.g., YouTube in browser)
 
-> MediaRemote is a private API. It works for direct distribution but is not App Store-compatible.
+> MediaRemote is a private API. Availability and metadata vary by macOS release. Audio activity detection works independently. This bridge is unsuitable for the Mac App Store.
 
 ### Audio Capture
 
@@ -192,10 +191,10 @@ The visualizer renders in **borderless NSWindows** at `kCGDesktopWindowLevel`, p
 ### Performance
 
 - Full-screen triangle rendering (no vertex buffer overhead)
-- Shared-mode Metal buffers updated once per frame
-- 60 FPS display link with configurable 120 FPS mode
-- Particle physics computed on CPU, rendered on GPU
-- Idle resource usage: menu bar only, no windows, no capture stream
+- Frame-local Metal data to avoid overwriting GPU inputs
+- 60 FPS default with 30 and 120 FPS options
+- Particle simulation runs only in Particle Field mode, with instanced glow rendering
+- With wallpaper disabled, media polling and audio capture stop. While enabled and authorized, LiveWall listens for audio even without media metadata. Silence skips FFT processing once levels decay.
 
 ---
 
@@ -207,7 +206,7 @@ The visualizer renders in **borderless NSWindows** at `kCGDesktopWindowLevel`, p
 | No media detected | Ensure a media app is playing; try Music or Spotify first |
 | Audio not reactive | Re-grant Screen Recording; restart LiveWall |
 | Wallpaper behind icons not visible | Some macOS versions layer desktop differently; try toggling Spaces |
-| Build fails on Metal shaders | Ensure Xcode 16+ with macOS 14 SDK |
+| Build fails on Metal shaders | Run `xcodebuild -downloadComponent MetalToolchain` if the compiler is missing |
 
 ---
 

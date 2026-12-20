@@ -3,31 +3,10 @@ import simd
 import SwiftUI
 
 extension NSImage {
-    /// Resize image for efficient color extraction and GPU upload.
-    func resized(to size: NSSize) -> NSImage {
-        let image = NSImage(size: size)
-        image.lockFocus()
-        defer { image.unlockFocus() }
-        draw(in: NSRect(origin: .zero, size: size),
-             from: NSRect(origin: .zero, size: self.size),
-             operation: .copy,
-             fraction: 1.0)
-        return image
-    }
-
     /// Convert to CGImage for pixel sampling.
     var cgImage: CGImage? {
         var rect = CGRect(origin: .zero, size: size)
         return cgImage(forProposedRect: &rect, context: nil, hints: nil)
-    }
-}
-
-extension SIMD4 where Scalar == Float {
-    init(_ color: NSColor) {
-        let rgb = color.usingColorSpace(.sRGB) ?? color
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        rgb.getRed(&r, green: &g, blue: &b, alpha: &a)
-        self.init(Float(r), Float(g), Float(b), Float(a))
     }
 }
 

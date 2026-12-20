@@ -1,114 +1,94 @@
-import AVFoundation
-import CoreMedia
 import SwiftUI
 
-/// Menu bar popover with quick controls and playback status.
 struct MenuBarView: View {
     @EnvironmentObject private var appState: AppState
-    @Environment(\.openURL) private var openURL
+    @ObservedObject var settings: AppSettings
+    let showSettings: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            playbackCard
-            quickControls
-            Divider()
-            footerActions
-        }
-        .padding(16)
-        .frame(width: 320)
-    }
-
-    private var header: some View {
-        HStack {
-            Image(systemName: "waveform.circle.fill")
-                .font(.title2)
-                .foregroundStyle(appState.currentTheme.swiftUIAccent)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("LiveWall")
-                    .font(.headline)
-                Text(appState.isActive ? "Visualizer Active" : "Waiting for Media")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(spacing: 16) {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.indigo.gradient)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("LiveWall").font(.headline)
+                    Text(appState.status).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("Enable live wallpaper", isOn: $settings.isEnabled)
+                    .labelsHidden().toggleStyle(.switch)
             }
-            Spacer()
-            Circle()
-                .fill(appState.isActive ? Color.green : Color.secondary.opacity(0.4))
-                .frame(width: 8, height: 8)
+
+            playbackCard
+
+            if !appState.permissionsManager.screenRecordingGranted {
+                Button("Grant Screen Recording Access", action: appState.permissionsManager.requestScreenRecording)
+            } else if appState.audioManager.lastError != nil && settings.isEnabled {
+                Button("Retry Audio Capture", action: appState.start)
+            }
+
+            Picker("Visualizer", selection: $settings.visualizerMode) {
+                ForEach(VisualizerMode.allCases) { mode in
+                    Label(mode.displayName, systemImage: mode.iconName).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+
+            HStack {
+                Slider(value: $settings.sensitivity, in: 0.3...2.5) { Text("Sensitivity") }
+                Text("\(settings.sensitivity, specifier: "%.1f")×")
+                    .monospacedDigit().foregroundStyle(.secondary).frame(width: 34)
+            }
+
+            Divider()
+            HStack {
+                Button(action: showSettings) { Label("Settings…", systemImage: "gearshape") }
+                    .keyboardShortcut(",")
+                Spacer()
+                Button("Quit LiveWall") { NSApp.terminate(nil) }.keyboardShortcut("q")
+            }
+            .buttonStyle(.borderless)
         }
+        .padding(18)
+        .frame(width: 336)
+        .onAppear { appState.permissionsManager.refreshStatus() }
     }
 
     private var playbackCard: some View {
-        HStack(spacing: 12) {
-            artworkThumbnail
+        let info = appState.mediaManager.nowPlaying
+        let theme = appState.currentTheme
+        return HStack(spacing: 12) {
+            Group {
+                if let artwork = info.artwork {
+                    Image(nsImage: artwork).resizable().scaledToFill()
+                } else {
+                    Image(systemName: settings.visualizerMode.iconName).font(.title2)
+                        .frame(width: 46, height: 46).background(.white.opacity(0.14))
+                }
+            }
+            .frame(width: 46, height: 46)
+            .clipShape(.rect(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 4) {
-                Text(appState.mediaManager.nowPlaying.displayTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Text(appState.mediaManager.nowPlaying.displaySubtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Text(info.title.isEmpty && info.artist.isEmpty ? settings.visualizerMode.displayName : info.displayTitle)
+                    .font(.headline)
+                Text(info.displaySubtitle.isEmpty ? "\(settings.targetFPS) FPS · System audio" : info.displaySubtitle)
+                    .font(.caption).foregroundStyle(.white.opacity(0.85))
             }
+            .lineLimit(1)
+            Spacer(minLength: 0)
         }
-        .padding(10)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    @ViewBuilder
-    private var artworkThumbnail: some View {
-        if let artwork = appState.mediaManager.nowPlaying.artwork {
-            Image(nsImage: artwork)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        } else {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(appState.currentTheme.swiftUIPrimary.opacity(0.3))
-                .frame(width: 44, height: 44)
-                .overlay {
-                    Image(systemName: "music.note")
-                        .foregroundStyle(.secondary)
+        .foregroundStyle(.white)
+        .padding(14)
+        .background {
+            LinearGradient(colors: [theme.swiftUIPrimary, theme.swiftUISecondary, theme.swiftUIAccent],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay(.black.opacity(0.48))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "waveform").font(.system(size: 76, weight: .thin))
+                        .foregroundStyle(.white.opacity(0.11)).offset(x: 6, y: 18)
                 }
+                .clipShape(.rect(cornerRadius: 14))
         }
-    }
-
-    private var quickControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Enable Live Wallpaper", isOn: $appState.settings.isEnabled)
-
-            Picker("Visualizer", selection: $appState.settings.visualizerMode) {
-                ForEach(VisualizerMode.allCases) { mode in
-                    Label(mode.displayName, systemImage: mode.iconName)
-                        .tag(mode)
-                }
-            }
-
-            HStack {
-                Text("Sensitivity")
-                Slider(value: $appState.settings.sensitivity, in: 0.3...2.0)
-            }
-            .font(.caption)
-        }
-    }
-
-    private var footerActions: some View {
-        HStack {
-            Button("Settings…") {
-                NSApp.delegateTyped.showSettings()
-            }
-            Spacer()
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
-            }
-            .keyboardShortcut("q")
-        }
-    }
-}
-
-private extension NSApplication {
-    var delegateTyped: AppDelegate {
-        delegate as! AppDelegate
     }
 }

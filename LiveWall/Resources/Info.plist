@@ -24,11 +24,7 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 LiveWall. All rights reserved.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>LiveWall can optionally use the microphone as a fallback audio source for visualization.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>LiveWall needs Screen Recording access to capture system audio for real-time wallpaper visualization.</string>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>LiveWall uses media notifications to detect when music is playing across your system.</string>
 </dict>
 </plist>

@@ -69,18 +69,24 @@ final class AppSettings: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        isEnabled = defaults.object(forKey: Keys.isEnabled) as? Bool ?? true
+        defaults.register(defaults: [
+            Keys.isEnabled: true,
+            Keys.useAlbumArtColors: true,
+            Keys.prefersDarkAppearance: true,
+            Keys.showOnAllDisplays: true
+        ])
+        isEnabled = defaults.bool(forKey: Keys.isEnabled)
         let modeRaw = defaults.string(forKey: Keys.visualizerMode) ?? VisualizerMode.fluidWaveform.rawValue
         visualizerMode = VisualizerMode(rawValue: modeRaw) ?? .fluidWaveform
         sensitivity = defaults.object(forKey: Keys.sensitivity) as? Double ?? 1.0
         targetFPS = defaults.object(forKey: Keys.targetFPS) as? Int ?? 60
-        useAlbumArtColors = defaults.object(forKey: Keys.useAlbumArtColors) as? Bool ?? true
-        prefersDarkAppearance = defaults.object(forKey: Keys.prefersDarkAppearance) as? Bool ?? true
-        launchAtLogin = defaults.object(forKey: Keys.launchAtLogin) as? Bool ?? false
-        showOnAllDisplays = defaults.object(forKey: Keys.showOnAllDisplays) as? Bool ?? true
+        useAlbumArtColors = defaults.bool(forKey: Keys.useAlbumArtColors)
+        prefersDarkAppearance = defaults.bool(forKey: Keys.prefersDarkAppearance)
+        launchAtLogin = defaults.bool(forKey: Keys.launchAtLogin)
+        showOnAllDisplays = defaults.bool(forKey: Keys.showOnAllDisplays)
         particleDensity = defaults.object(forKey: Keys.particleDensity) as? Double ?? 0.7
         glowIntensity = defaults.object(forKey: Keys.glowIntensity) as? Double ?? 0.8
-        hasCompletedOnboarding = defaults.object(forKey: Keys.hasCompletedOnboarding) as? Bool ?? false
+        hasCompletedOnboarding = defaults.bool(forKey: Keys.hasCompletedOnboarding)
         fadeDuration = defaults.object(forKey: Keys.fadeDuration) as? Double ?? 0.6
     }
 }
